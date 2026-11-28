@@ -23,6 +23,7 @@ export const menu = [
     {
         title: 'Operación',
         items: [
+            { label: 'Servicios', to: '/services', icon: icons.orders, roles: ['Administrador'] },
             { label: 'Técnicos', to: '/technicians', icon: icons.technicians, roles: ['Administrador'] },
             { label: 'Especialidades', to: '/specialities', icon: icons.technicians, roles: ['Administrador'] },
             { label: 'Herramientas', to: '/tools', icon: icons.tools, roles: ['Administrador'] },

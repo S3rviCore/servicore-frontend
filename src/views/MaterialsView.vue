@@ -462,8 +462,8 @@ onUnmounted(() => {
               >
                 <td class="px-6 py-4 text-slate-600">{{ item.id }}</td>
                 <td class="px-6 py-4">
-                  <p class="font-medium text-slate-900">{{ item.name }}</p>
-                  <p v-if="item.description" class="max-w-xs truncate text-xs text-slate-500">{{ item.description }}</p>
+                  <p class="font-medium text-slate-900">{{ item.materialName }}</p>
+                  <p v-if="item.materialDescription" class="max-w-xs truncate text-xs text-slate-500">{{ item.materialDescription }}</p>
                 </td>
                 <td class="px-6 py-4">
                   <span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">{{ materialUnit(item) }}</span>

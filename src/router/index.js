@@ -23,7 +23,8 @@ const router = createRouter({
                 { path: 'tools', name: 'tools', component: () => import('@/views/ToolsView.vue'), meta: { title: 'Herramientas', roles: ['Administrador'] } },
                 { path: 'materials', name: 'materials', component: () => import('@/views/MaterialsView.vue'), meta: { title: 'Materiales', roles: ['Administrador'] } },
                 { path: 'services', name: 'services', component: () => import('@/views/ServicesView.vue'), meta: { title: 'Servicios', roles: ['Administrador'] }},
-                { path: 'customers', name: 'customers', component: () => import('@/views/CustomerView.vue'), meta: { title: 'Clientes', roles: ['Administrador'] }}
+                { path: 'customers', name: 'customers', component: () => import('@/views/CustomerView.vue'), meta: { title: 'Clientes', roles: ['Administrador'] }},
+                { path: '/work-orders', name: 'workOrders', component: () => import('@/views/WorkOrdersView.vue'), meta: { title: 'Ordenes', roles: ['Administrador'] }}
             ],
         },
         { path: '/:pathMatch(.*)*', redirect: '/' },

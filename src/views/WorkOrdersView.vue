@@ -22,6 +22,7 @@ const loadError = ref('');
 const formError = ref('');
 const moveError = ref('');
 const modalIsOpen = ref(false);
+const editingId = ref(null);
 const search = ref('');
 const priorityFilter = ref('');
 const draggingId = ref(null);
@@ -81,6 +82,7 @@ const priorityStyles = [
   'bg-red-50 text-red-700',
 ];
 
+const isEditing = computed(() => editingId.value !== null);
 const hasFilters = computed(() => search.value.trim() !== '' || priorityFilter.value !== '');
 const activeTechnicians = computed(() => technicians.value.filter((t) => t.status !== false));
 
@@ -302,32 +304,17 @@ async function moveOrder(orderId, statusId) {
   const order = normalizedOrders.value.find((o) => o.id === orderId);
   if (!order || order.statusId === statusId || movingId.value === orderId) return;
 
-  const hasRoles = order.technicians.length > 0 && order.technicians.every((t) => t.role);
-  if (!hasRoles) {
-    moveError.value = 'No se puede mover la orden: faltan los roles de los técnicos en la respuesta del servidor.';
-    return;
-  }
-
   const previous = order.statusId;
   order.statusId = statusId;
   movingId.value = orderId;
   moveError.value = '';
 
   try {
-    await api.put(`/work-orders/${orderId}`, {
-      companyId: user.companyId,
-      customerId: order.customerId,
-      serviceId: order.serviceId,
-      programmedDate: order.programmedDate,
-      serviceAddress: order.serviceAddress,
-      problemDescription: order.problemDescription,
-      priorityId: order.priorityId,
-      workOrderStatusId: statusId,
-      technicians: order.technicians.map((t) => ({
-        technicianId: t.id,
-        technicianRole: t.role,
-      })),
-    });
+    await api.patch(
+      `/work-orders/${orderId}/status`,
+      { workOrderStatusId: statusId },
+      { params: { companyId: user.companyId } }
+    );
   } catch (error) {
     order.statusId = previous;
     moveError.value = apiMessage(error, 'No se pudo cambiar el estado de la orden.');
@@ -390,13 +377,33 @@ function resetForm() {
 }
 
 function openCreate(statusId) {
+  editingId.value = null;
   resetForm();
   if (statusId) form.workOrderStatusId = statusId;
   modalIsOpen.value = true;
 }
 
+function openEdit(order) {
+  editingId.value = order.id;
+  resetForm();
+  form.customerId = order.customerId;
+  form.serviceId = order.serviceId;
+  form.programmedDate = order.programmedDate ? String(order.programmedDate).slice(0, 16) : '';
+  form.serviceAddress = order.serviceAddress;
+  form.problemDescription = order.problemDescription;
+  form.priorityId = order.priorityId;
+  form.workOrderStatusId = order.statusId;
+  form.technicians = order.technicians.map((t) => ({
+    id: t.id,
+    name: t.name,
+    role: t.role ?? 'ASSISTANT_TECHNICIAN',
+  }));
+  modalIsOpen.value = true;
+}
+
 function closeModal() {
   modalIsOpen.value = false;
+  editingId.value = null;
   resetForm();
 }
 
@@ -467,8 +474,8 @@ function isSelected(id) {
   return form.technicians.some((t) => t.id === id);
 }
 
-function toggleTechnician(id) {
-  const index = form.technicians.findIndex((t) => t.id === id);
+function toggleTechnician(option) {
+  const index = form.technicians.findIndex((t) => t.id === option.id);
 
   if (index !== -1) {
     const wasLead = form.technicians[index].role === 'LEAD_TECHNICIAN';
@@ -480,7 +487,11 @@ function toggleTechnician(id) {
   }
 
   const hasLead = form.technicians.some((t) => t.role === 'LEAD_TECHNICIAN');
-  form.technicians.push({ id, role: hasLead ? 'ASSISTANT_TECHNICIAN' : 'LEAD_TECHNICIAN' });
+  form.technicians.push({
+    id: option.id,
+    name: option.name,
+    role: hasLead ? 'ASSISTANT_TECHNICIAN' : 'LEAD_TECHNICIAN',
+  });
 }
 
 function setRole(id, role) {
@@ -505,30 +516,39 @@ async function saveOrder() {
   if (!form.priorityId) return (formError.value = 'Selecciona una prioridad.');
   if (!form.workOrderStatusId) return (formError.value = 'Selecciona un estado.');
   if (form.technicians.length === 0) return (formError.value = 'Asigna al menos un técnico.');
+  if (!form.technicians.some((t) => t.role === 'LEAD_TECHNICIAN')) {
+    return (formError.value = 'La orden debe tener un técnico principal.');
+  }
 
   isSaving.value = true;
 
+  const payload = {
+    companyId: user.companyId,
+    customerId: form.customerId,
+    serviceId: form.serviceId,
+    programmedDate: form.programmedDate,
+    serviceAddress: form.serviceAddress.trim(),
+    problemDescription: form.problemDescription.trim(),
+    priorityId: form.priorityId,
+    workOrderStatusId: form.workOrderStatusId,
+    technicians: form.technicians.map((t) => ({
+      technicianId: t.id,
+      technicianRole: t.role,
+    })),
+  };
+
   try {
-    await api.post('/work-orders', {
-      companyId: user.companyId,
-      customerId: form.customerId,
-      serviceId: form.serviceId,
-      programmedDate: form.programmedDate,
-      serviceAddress: form.serviceAddress.trim(),
-      problemDescription: form.problemDescription.trim(),
-      priorityId: form.priorityId,
-      workOrderStatusId: form.workOrderStatusId,
-      technicians: form.technicians.map((t) => ({
-        technicianId: t.id,
-        technicianRole: t.role,
-      })),
-    });
+    if (isEditing.value) {
+      await api.put(`/work-orders/${editingId.value}`, payload);
+    } else {
+      await api.post('/work-orders', payload);
+    }
 
     closeModal();
     await loadOrders();
   } catch (error) {
-    formError.value = apiMessage(error, 'No se pudo crear la orden.');
-    console.error('Error al crear la orden:', error);
+    formError.value = apiMessage(error, 'No se pudo guardar la orden.');
+    console.error('Error al guardar la orden:', error);
   } finally {
     isSaving.value = false;
   }
@@ -658,7 +678,7 @@ const chevron =
             :key="order.id"
             draggable="true"
             class="cursor-grab rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-200 hover:shadow-md active:cursor-grabbing"
-            :class="{ 'opacity-40': draggingId === order.id, 'pointer-events-none opacity-70': movingId === order.id }"
+            :class="{ 'opacity-40': draggingId === order.id, 'opacity-70': movingId === order.id }"
             @dragstart="onDragStart($event, order)"
             @dragend="onDragEnd"
           >
@@ -678,7 +698,7 @@ const chevron =
               {{ formatDate(order.programmedDate) }}
             </div>
 
-            <div class="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3">
+            <div class="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
               <div class="flex -space-x-2">
                 <span
                   v-for="t in order.technicians.slice(0, 4)"
@@ -696,6 +716,16 @@ const chevron =
                   +{{ order.technicians.length - 4 }}
                 </span>
               </div>
+
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                :aria-label="`Editar la orden ${order.id}`"
+                @click="openEdit(order)"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                Editar
+              </button>
             </div>
 
             <div class="mt-3">
@@ -737,9 +767,15 @@ const chevron =
       >
         <div class="mb-6 flex items-start justify-between gap-4">
           <div>
-            <p class="mb-1 text-xs font-extrabold tracking-[0.2em] text-blue-600">NUEVA ORDEN</p>
-            <h2 id="order-modal-title" class="text-2xl font-extrabold tracking-tight text-slate-900">Crear orden de trabajo</h2>
-            <p class="mt-1 text-sm text-slate-500">Si el cliente no existe, puedes registrarlo aquí mismo.</p>
+            <p class="mb-1 text-xs font-extrabold tracking-[0.2em] text-blue-600">
+              {{ isEditing ? `EDITAR ORDEN #${editingId}` : 'NUEVA ORDEN' }}
+            </p>
+            <h2 id="order-modal-title" class="text-2xl font-extrabold tracking-tight text-slate-900">
+              {{ isEditing ? 'Editar orden de trabajo' : 'Crear orden de trabajo' }}
+            </h2>
+            <p class="mt-1 text-sm text-slate-500">
+              {{ isEditing ? 'Si cambias el estado, la tarjeta se moverá a esa columna.' : 'Si el cliente no existe, puedes registrarlo aquí mismo.' }}
+            </p>
           </div>
           <button
             type="button"
@@ -935,7 +971,7 @@ const chevron =
                   :class="isSelected(t.id)
                     ? 'border-blue-600 bg-blue-600 text-white'
                     : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50'"
-                  @click="toggleTechnician(t.id)"
+                  @click="toggleTechnician(t)"
                 >
                   <span
                     class="grid h-5 w-5 place-items-center rounded-full text-[0.6rem] font-bold"
@@ -953,21 +989,30 @@ const chevron =
                   :key="sel.id"
                   class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-2.5"
                 >
-                  <span class="truncate text-sm font-medium text-slate-900">
-                    {{ technicianOptions.find((o) => o.id === sel.id)?.name }}
-                  </span>
-                  <div class="relative w-44 shrink-0">
-                    <label :for="`role-${sel.id}`" class="sr-only">Rol del técnico</label>
-                    <select
-                      :id="`role-${sel.id}`"
-                      :value="sel.role"
+                  <span class="truncate text-sm font-medium text-slate-900">{{ sel.name }}</span>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <div class="relative w-44">
+                      <label :for="`role-${sel.id}`" class="sr-only">Rol del técnico</label>
+                      <select
+                        :id="`role-${sel.id}`"
+                        :value="sel.role"
+                        :disabled="isSaving"
+                        class="w-full appearance-none rounded-lg border border-slate-200 bg-white py-1.5 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                        @change="setRole(sel.id, $event.target.value)"
+                      >
+                        <option v-for="r in technicianRoles" :key="r.value" :value="r.value">{{ r.label }}</option>
+                      </select>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </div>
+                    <button
+                      type="button"
                       :disabled="isSaving"
-                      class="w-full appearance-none rounded-lg border border-slate-200 bg-white py-1.5 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-                      @change="setRole(sel.id, $event.target.value)"
+                      class="grid h-7 w-7 place-items-center rounded-lg text-slate-400 transition hover:bg-white hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      :aria-label="`Quitar a ${sel.name}`"
+                      @click="toggleTechnician(sel)"
                     >
-                      <option v-for="r in technicianRoles" :key="r.value" :value="r.value">{{ r.label }}</option>
-                    </select>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="h-4 w-4" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                    </button>
                   </div>
                 </li>
               </ul>
@@ -990,7 +1035,7 @@ const chevron =
               :disabled="isSaving"
               class="rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-6 py-3 font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:-translate-y-0.5 hover:from-blue-700 hover:to-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
             >
-              {{ isSaving ? 'Creando...' : 'Crear orden' }}
+              {{ isSaving ? 'Guardando...' : isEditing ? 'Guardar cambios' : 'Crear orden' }}
             </button>
           </div>
         </form>
